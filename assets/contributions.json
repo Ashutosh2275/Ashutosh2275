@@ -1,23 +1,23 @@
 {
  "username": "Ashutosh2275",
- "generated_at": "2026-11-28T23:44:00.696846+00:00",
+ "generated_at": "2026-11-29T03:56:20.836721+00:00",
  "period": {
-  "start_date": "2025-11-23",
-  "end_date": "2026-11-28",
-  "total_contributions": 488
+  "start_date": "2025-11-30",
+  "end_date": "2026-11-29",
+  "total_contributions": 491
  },
  "stats": {
-  "lifetime": 488,
-  "this_year": 487,
+  "lifetime": 491,
+  "this_year": 490,
   "year": 2026,
-  "last_12_months": 487,
-  "today": 7,
-  "today_target": 29,
-  "total_deploys": 64,
-  "active_days": 49,
+  "last_12_months": 490,
+  "today": 1,
+  "today_target": 15,
+  "total_deploys": 65,
+  "active_days": 50,
   "best_day": 49,
   "best_date": "2026-11-16",
-  "avg_per_active_day": 9.9,
+  "avg_per_active_day": 9.8,
   "yearly": [
    {
     "year": 2025,
@@ -25,11 +25,10 @@
    },
    {
     "year": 2026,
-    "total": 487
+    "total": 490
    }
   ],
   "weekly": [
-   0,
    0,
    0,
    0,
@@ -78,57 +77,16 @@
    0,
    56,
    43,
-   82,
-   89,
-   137,
-   62
+   81,
+   88,
+   135,
+   63,
+   6
   ],
   "source": "graphql",
   "mode": "public"
  },
  "days": [
-  {
-   "date": "2025-11-23",
-   "count": 0,
-   "intensity": 0,
-   "weekday": 0
-  },
-  {
-   "date": "2025-11-24",
-   "count": 0,
-   "intensity": 0,
-   "weekday": 1
-  },
-  {
-   "date": "2025-11-25",
-   "count": 0,
-   "intensity": 0,
-   "weekday": 2
-  },
-  {
-   "date": "2025-11-26",
-   "count": 0,
-   "intensity": 0,
-   "weekday": 3
-  },
-  {
-   "date": "2025-11-27",
-   "count": 0,
-   "intensity": 0,
-   "weekday": 4
-  },
-  {
-   "date": "2025-11-28",
-   "count": 0,
-   "intensity": 0,
-   "weekday": 5
-  },
-  {
-   "date": "2025-11-29",
-   "count": 0,
-   "intensity": 0,
-   "weekday": 6
-  },
   {
    "date": "2025-11-30",
    "count": 0,
@@ -2165,7 +2123,7 @@
   },
   {
    "date": "2026-11-04",
-   "count": 14,
+   "count": 13,
    "intensity": 3,
    "weekday": 3
   },
@@ -2225,7 +2183,7 @@
   },
   {
    "date": "2026-11-14",
-   "count": 37,
+   "count": 36,
    "intensity": 4,
    "weekday": 6
   },
@@ -2243,7 +2201,7 @@
   },
   {
    "date": "2026-11-17",
-   "count": 14,
+   "count": 13,
    "intensity": 3,
    "weekday": 2
   },
@@ -2267,7 +2225,7 @@
   },
   {
    "date": "2026-11-21",
-   "count": 14,
+   "count": 13,
    "intensity": 3,
    "weekday": 6
   },
@@ -2309,9 +2267,15 @@
   },
   {
    "date": "2026-11-28",
-   "count": 11,
+   "count": 12,
    "intensity": 3,
    "weekday": 6
+  },
+  {
+   "date": "2026-11-29",
+   "count": 6,
+   "intensity": 2,
+   "weekday": 0
   }
  ]
 }
