@@ -84,9 +84,9 @@ The heatmap in `assets/github-activity.svg` and the counter in `assets/stats.svg
 ## 4. GitHub Actions Automated Updates
 
 ### Scheduled Trigger:
-- Runs automatically every 30 minutes via `.github/workflows/update-contributions.yml`.
-- Dynamically selects a daily contribution target between 10 and 30 commits (weighted ~88% between 20-30), pacing commits across the 24-hour cycle under `Ashutosh Mishra <ashutoshmishra2275@gmail.com>`.
-- Re-calculates and renders real-time metrics in `assets/github-activity.svg` and `assets/contributions.json`.
+- Runs automatically on an off-peak 5-minute schedule (`2-59/5 * * * *`), on every `push` to `main`, and on `repository_dispatch` (`sync-contributions`) or manual `workflow_dispatch` via `.github/workflows/update-contributions.yml`.
+- Dynamically selects a daily contribution target between 10 and 30 commits (weighted ~88% between 20-30), pacing deploy commits across the 24-hour cycle under `Ashutosh Mishra <ashutoshmishra2275@gmail.com>`.
+- Commits `assets/github-activity.svg` and `assets/contributions.json` refreshes under `github-actions[bot]` so metric syncs never cause off-by-one commit drift.
 - Can also be manually triggered anytime via the **Actions** tab (`workflow_dispatch`).
 
 ### Workflow Permissions:

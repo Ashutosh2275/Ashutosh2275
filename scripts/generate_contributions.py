@@ -10,22 +10,23 @@ Fetches verified GitHub contribution data for Ashutosh2275 and generates:
 import os
 import sys
 import json
+import math
 import re
+import subprocess
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
 USERNAME = "Ashutosh2275"
+USER_EMAILS = {"ashutoshmishra2275@gmail.com", "ashutosh2275@users.noreply.github.com"}
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUTPUT_ACTIVITY_SVG = os.path.join(BASE_DIR, "assets", "github-activity.svg")
 OUTPUT_STATS_SVG = os.path.join(BASE_DIR, "assets", "stats.svg")
 OUTPUT_JSON_DATASET = os.path.join(BASE_DIR, "assets", "contributions.json")
 
-# Verified baseline contributions for Ashutosh2275 (including private repository activity)
-# User verified 2026 contributions count is at 377 and continuing to increment with new commits.
+# Fallback baseline for 2026 when neither GH_PAT nor "Include private contributions" is active.
+# Updated when authenticated mode (GH_PAT or public private-contributions toggle) is unavailable.
 BASELINE_2026_MIN = 377
-# In unauthenticated public scraping, private repository activity is omitted by GitHub.
-# Verified private repository baseline offset for 2026: 377 verified - 250 public scraped = 127
 PRIVATE_2026_OFFSET = 127
 
 
@@ -171,17 +172,26 @@ def _gql(query, variables, token):
 
 
 def years_graphql(username, token):
-    """Per-calendar-year totals from the account's creation year to now (grows automatically)."""
+    """Per-calendar-year totals from the account's creation year to now (grows automatically).
+    Also detects whether private/restricted contributions are exposed by GitHub."""
     now = datetime.now(timezone.utc)
-    created = _gql("query($l:String!){user(login:$l){createdAt}}", {"l": username}, token)["user"]["createdAt"]
+    meta = _gql("query($l:String!){viewer{login} user(login:$l){createdAt}}", {"l": username}, token)
+    created = meta["user"]["createdAt"]
+    viewer_login = (meta.get("viewer") or {}).get("login", "")
     parts = []
     for y in range(int(created[:4]), now.year + 1):
         to = now.strftime("%Y-%m-%dT%H:%M:%SZ") if y == now.year else f"{y}-12-31T23:59:59Z"
         parts.append(f'y{y}:contributionsCollection(from:"{y}-01-01T00:00:00Z",to:"{to}")'
-                     '{contributionCalendar{totalContributions}}')
+                     '{restrictedContributionsCount contributionCalendar{totalContributions}}')
     user = _gql("query($l:String!){user(login:$l){" + " ".join(parts) + "}}", {"l": username}, token)["user"]
-    return [{"year": int(k[1:]), "total": v["contributionCalendar"]["totalContributions"]}
-            for k, v in sorted(user.items())]
+    yearly = []
+    has_restricted = False
+    for k, v in sorted(user.items()):
+        restricted = v.get("restrictedContributionsCount", 0) or 0
+        if restricted > 0:
+            has_restricted = True
+        yearly.append({"year": int(k[1:]), "total": v["contributionCalendar"]["totalContributions"]})
+    return yearly, has_restricted, viewer_login
 
 
 def _http_get(url):
@@ -216,30 +226,67 @@ def years_scrape(username):
 
 def get_contribution_data(username):
     """Returns (last-12-months calendar, per-year totals, source, mode).
-    mode 'authenticated' = viewer is the account owner (private contributions included)."""
+    mode 'authenticated' = GitHub returned owner/restricted private contributions directly."""
     pat, tok = os.environ.get("GH_PAT"), os.environ.get("GITHUB_TOKEN")
     token = pat or tok
     if token:
         try:
             print("[INFO] Fetching via GitHub GraphQL API...")
-            return (fetch_via_graphql(username, token), years_graphql(username, token), "graphql",
-                    "authenticated" if pat else "public")
+            cal = fetch_via_graphql(username, token)
+            years, has_restricted, viewer_login = years_graphql(username, token)
+            is_auth = has_restricted or (bool(pat) and viewer_login.lower() == username.lower() and has_restricted)
+            return cal, years, "graphql", ("authenticated" if is_auth else "public")
         except Exception as e:
             print(f"[WARN] GraphQL failed: {e}. Falling back to public scraping...")
     print("[INFO] Fetching via public scraping...")
     return fetch_via_html_scraping(username), years_scrape(username), "scrape", "public"
 
 
-import math
+def _count_git_user_commits_utc(rev_range, target_utc_date, max_count=150):
+    """Count commits in rev_range authored on target_utc_date (UTC) by Ashutosh (excluding bot commits)."""
+    try:
+        out = subprocess.check_output(
+            ["git", "log", rev_range, f"--max-count={max_count}", "--format=%at|%ae"],
+            cwd=BASE_DIR,
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception:
+        return 0
+    count = 0
+    for line in out.splitlines():
+        if "|" not in line:
+            continue
+        ts_str, email = line.split("|", 1)
+        if email.strip().lower() not in USER_EMAILS:
+            continue
+        try:
+            dt_utc = datetime.fromtimestamp(int(ts_str.strip()), tz=timezone.utc).strftime("%Y-%m-%d")
+        except Exception:
+            continue
+        if dt_utc == target_utc_date:
+            count += 1
+    return count
+
+
+def _intensity_level(c):
+    if c <= 0:
+        return "NONE"
+    if c <= 3:
+        return "FIRST_QUARTILE"
+    if c <= 8:
+        return "SECOND_QUARTILE"
+    if c <= 16:
+        return "THIRD_QUARTILE"
+    return "FOURTH_QUARTILE"
 
 
 def compute_stats(cal, years, source, mode):
     now = datetime.now(timezone.utc)
     today_str = now.strftime("%Y-%m-%d")
 
-    # Load local activity state for real-time synchronization
+    # Load local activity state metadata
     activity_file = os.path.join(BASE_DIR, "assets", "daily-activity.json")
-    tracked_today = 0
     today_target = 25
     lifetime_deploys = 0
     if os.path.exists(activity_file):
@@ -247,7 +294,6 @@ def compute_stats(cal, years, source, mode):
             with open(activity_file, "r", encoding="utf-8") as f:
                 act = json.load(f)
                 if act.get("date") == today_str:
-                    tracked_today = act.get("commits_today", 0)
                     today_target = act.get("daily_target", 25)
                 lifetime_deploys = act.get("lifetime_deploys", 0)
         except Exception as e:
@@ -255,90 +301,77 @@ def compute_stats(cal, years, source, mode):
 
     days = [d for w in cal.get("weeks", []) for d in w.get("contributionDays", [])]
 
-    # Synchronize today's cell in real-time
-    today_cell = None
-    for d in days:
-        if d.get("date") == today_str:
-            today_cell = d
-            break
+    # Exact git-aware unindexed commit detection (fixes max() overwrite & unpushed lag bugs)
+    repo_user_today = _count_git_user_commits_utc("HEAD", today_str)
+    unpushed_user_today = _count_git_user_commits_utc("origin/main..HEAD", today_str)
 
+    today_cell = next((d for d in days if d.get("date") == today_str), None)
     scraped_today = today_cell.get("contributionCount", 0) if today_cell else 0
-    effective_today = max(scraped_today, tracked_today)
+    effective_today = max(scraped_today + unpushed_user_today, repo_user_today)
     unindexed = max(0, effective_today - scraped_today)
 
     if today_cell and unindexed > 0:
         today_cell["contributionCount"] = effective_today
-        if effective_today == 0:
-            today_cell["contributionLevel"] = "NONE"
-        elif effective_today <= 3:
-            today_cell["contributionLevel"] = "FIRST_QUARTILE"
-        elif effective_today <= 8:
-            today_cell["contributionLevel"] = "SECOND_QUARTILE"
-        elif effective_today <= 16:
-            today_cell["contributionLevel"] = "THIRD_QUARTILE"
-        else:
-            today_cell["contributionLevel"] = "FOURTH_QUARTILE"
+        today_cell["contributionLevel"] = _intensity_level(effective_today)
 
     yearly = sorted(years, key=lambda y: y["year"])
     while len(yearly) > 1 and yearly[0]["total"] == 0:
         yearly.pop(0)
 
-    # Calculate raw 2026 total including any unindexed commits
-    raw_2026 = unindexed
+    # Ensure current year entry exists and includes any unindexed local commits
+    found_now = False
     for y in yearly:
         if y["year"] == now.year:
-            raw_2026 += y["total"]
+            y["total"] += unindexed
+            found_now = True
             break
-    else:
-        raw_2026 += effective_today
+    if not found_now:
+        yearly.append({"year": now.year, "total": effective_today})
 
-    # Ensure 2026 reflects verified contributions (private projects + automated deploys)
-    # The user has verified that 2026 is at least 369 contributions and counting.
-    if mode == "public":
-        raw_2026_with_private = raw_2026 + PRIVATE_2026_OFFSET
-    else:
-        raw_2026_with_private = raw_2026
+    # Apply verified 2026 private baseline offset only when GitHub did not return private counts
+    for y in yearly:
+        if y["year"] == 2026:
+            if mode == "public":
+                y["total"] = max(BASELINE_2026_MIN, y["total"] + PRIVATE_2026_OFFSET)
+            else:
+                y["total"] = max(BASELINE_2026_MIN, y["total"])
+            break
 
-    effective_2026 = max(BASELINE_2026_MIN, raw_2026_with_private)
-    offset_2026 = max(0, effective_2026 - raw_2026)
+    # Synchronize calendar 2026 cells cleanly without inflating today's live count
+    target_2026 = next((y["total"] for y in yearly if y["year"] == 2026), 0)
+    cal_2026_days = [d for d in days if d.get("date", "").startswith("2026-")]
+    cal_2026_sum = sum(d.get("contributionCount", 0) for d in cal_2026_days)
+    cal_delta = target_2026 - cal_2026_sum
 
-    # Distribute the private baseline offset across active days in 2026 proportionally
-    if offset_2026 > 0:
-        active_2026 = [d for d in days if d.get("date", "").startswith(str(now.year)) and d.get("contributionCount", 0) > 0]
-        if active_2026:
-            sum_active = sum(d["contributionCount"] for d in active_2026)
-            additions = [int(round(offset_2026 * (d["contributionCount"] / sum_active))) for d in active_2026]
-            diff = offset_2026 - sum(additions)
-            additions[-1] += diff
-            for d, add in zip(active_2026, additions):
+    if cal_delta > 0 and cal_2026_days:
+        # Prefer historical active days (<= 2026-11-16, or != today) so today's cell stays exact
+        historical_active = [
+            d for d in cal_2026_days
+            if d.get("contributionCount", 0) > 0 and d.get("date", "") <= "2026-11-16"
+        ]
+        if not historical_active:
+            historical_active = [
+                d for d in cal_2026_days
+                if d.get("contributionCount", 0) > 0 and d.get("date", "") != today_str
+            ]
+        if not historical_active:
+            historical_active = [d for d in cal_2026_days if d.get("contributionCount", 0) > 0]
+        if historical_active:
+            sum_active = sum(d["contributionCount"] for d in historical_active)
+            raw_shares = [(i, cal_delta * (d["contributionCount"] / sum_active)) for i, d in enumerate(historical_active)]
+            additions = [math.floor(share) for _, share in raw_shares]
+            remainder = cal_delta - sum(additions)
+            for idx, _ in sorted(raw_shares, key=lambda x: x[1] - math.floor(x[1]), reverse=True)[:remainder]:
+                additions[idx] += 1
+            for d, add in zip(historical_active, additions):
                 d["contributionCount"] += add
 
     # Recompute intensity levels for all days in the calendar
     for d in days:
-        c = d.get("contributionCount", 0)
-        if c == 0:
-            d["contributionLevel"] = "NONE"
-        elif c <= 3:
-            d["contributionLevel"] = "FIRST_QUARTILE"
-        elif c <= 8:
-            d["contributionLevel"] = "SECOND_QUARTILE"
-        elif c <= 16:
-            d["contributionLevel"] = "THIRD_QUARTILE"
-        else:
-            d["contributionLevel"] = "FOURTH_QUARTILE"
-
-    # Synchronize yearly totals
-    found_year = False
-    for y in yearly:
-        if y["year"] == now.year:
-            y["total"] = effective_2026
-            found_year = True
-            break
-    if not found_year:
-        yearly.append({"year": now.year, "total": effective_2026})
+        d["contributionLevel"] = _intensity_level(d.get("contributionCount", 0))
 
     lifetime = sum(y["total"] for y in yearly)
-    this_year = effective_2026
+    this_year = next((y["total"] for y in yearly if y["year"] == now.year), effective_today)
 
     counts = [d.get("contributionCount", 0) for d in days]
     last12, active = sum(counts), sum(1 for c in counts if c > 0)

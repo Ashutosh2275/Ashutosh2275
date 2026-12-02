@@ -2,9 +2,11 @@ name: Update GitHub Activity & Daily Contributions
 
 on:
   schedule:
-    # Synchronize every minute with zero latency
-    - cron: "* * * * *"
+    # Off-peak 5-minute interval (minimum supported GitHub Actions cron; avoids :00/:05/:10 load spikes)
+    - cron: "2-59/5 * * * *"
   workflow_dispatch:
+  repository_dispatch:
+    types: [sync-contributions]
   push:
     branches: [main]
 
@@ -35,13 +37,14 @@ jobs:
 
       - name: Configure Git Author
         run: |
-          git config user.name "Ashutosh Mishra"
-          git config user.email "ashutoshmishra2275@gmail.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
 
       - name: Run daily contribution deployment and activity sync
         env:
           GH_PAT: ${{ secrets.GH_PAT }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
         run: python scripts/daily_auto_contribute.py
 
       - name: Validate outputs
@@ -49,14 +52,24 @@ jobs:
           python -c "
           import json, xml.etree.ElementTree as ET
           ET.parse('assets/github-activity.svg')
-          d = json.load(open('assets/contributions.json'))
+          d = json.load(open('assets/contributions.json', encoding='utf-8'))
           s = d['stats']
           assert d['days'], 'no contribution days'
           assert s['lifetime'] == sum(y['total'] for y in s['yearly']), 'lifetime != sum of years'
-          print('OK lifetime', s['lifetime'], 'today', s.get('today', 0), 'mode', s['mode'])
+          cal_2026 = sum(x['count'] for x in d['days'] if x['date'].startswith('2026-'))
+          y2026 = next((y['total'] for y in s['yearly'] if y['year'] == 2026), 0)
+          assert cal_2026 == y2026, f'2026 calendar {cal_2026} != yearly {y2026}'
+          print('OK lifetime', s['lifetime'], 'this_year', s['this_year'], 'today', s.get('today', 0), 'mode', s['mode'])
           "
 
       - name: Push updates to repository
         run: |
-          git pull --rebase origin main || true
-          git push origin main
+          if [ "$(git rev-list --count origin/main..HEAD)" -gt 0 ]; then
+            git push origin main || {
+              git fetch origin main
+              git rebase origin/main || { git rebase --abort; exit 1; }
+              git push origin main
+            }
+          else
+            echo "No new commits to push."
+          fi
