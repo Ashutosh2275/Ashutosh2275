@@ -1,8 +1,8 @@
 {
   "date": "2026-12-21",
   "daily_target": 29,
-  "commits_today": 2,
-  "lifetime_deploys": 122,
+  "commits_today": 3,
+  "lifetime_deploys": 123,
   "history": {
     "2026-11-16": {
       "target": 27,
@@ -146,13 +146,6 @@
     }
   },
   "recent_deploys": [
-    {
-      "timestamp": "2026-12-02T18:42:52.872694+00:00",
-      "deploy_index": 2,
-      "target": 27,
-      "lifetime_total": 73,
-      "type": "record automated deployment"
-    },
     {
       "timestamp": "2026-12-03T20:09:54.216022+00:00",
       "deploy_index": 1,
@@ -495,9 +488,16 @@
       "target": 29,
       "lifetime_total": 122,
       "type": "record automated deployment"
+    },
+    {
+      "timestamp": "2026-12-21T17:54:20.011667+00:00",
+      "deploy_index": 3,
+      "target": 29,
+      "lifetime_total": 123,
+      "type": "portfolio telemetry & metric refresh"
     }
   ],
-  "last_deploy_time": "2026-12-21T08:08:17.491308+00:00",
+  "last_deploy_time": "2026-12-21T17:54:20.011667+00:00",
   "scheduled_times": [
     "2026-12-21T00:35:00Z",
     "2026-12-21T01:11:00Z",
