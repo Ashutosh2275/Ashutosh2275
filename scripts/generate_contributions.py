@@ -24,10 +24,9 @@ OUTPUT_ACTIVITY_SVG = os.path.join(BASE_DIR, "assets", "github-activity.svg")
 OUTPUT_STATS_SVG = os.path.join(BASE_DIR, "assets", "stats.svg")
 OUTPUT_JSON_DATASET = os.path.join(BASE_DIR, "assets", "contributions.json")
 
-# Fallback baseline for 2026 when neither GH_PAT nor "Include private contributions" is active.
-# Updated when authenticated mode (GH_PAT or public private-contributions toggle) is unavailable.
-BASELINE_2026_MIN = 377
-PRIVATE_2026_OFFSET = 127
+# Live GitHub data only — zero hardcoded baselines or static offsets.
+# To include private repositories, enable "Include private contributions on my profile"
+# in GitHub Profile Settings, or add a GH_PAT secret (read:user + repo) in Actions Secrets.
 
 
 
@@ -90,7 +89,7 @@ def fetch_via_html_scraping(username):
     # Extract total contributions
     h2 = soup.find("h2")
     total_str = h2.get_text(strip=True) if h2 else ""
-    total_match = re.search(r"([\d,]+)\s+contributions", total_str)
+    total_match = re.search(r"([\d,]+)\s+contributions?", total_str)
     total_contributions = int(total_match.group(1).replace(",", "")) if total_match else 0
 
     # Extract tooltip details to get exact counts
@@ -117,9 +116,9 @@ def fetch_via_html_scraping(username):
         day_id = td.get("id", "")
         tt_text = tooltips.get(day_id, "")
         count = 0
-        m = re.search(r"(\d+)\s+contribution", tt_text)
+        m = re.search(r"([\d,]+)\s+contribution", tt_text)
         if m:
-            count = int(m.group(1))
+            count = int(m.group(1).replace(",", ""))
 
         sum_counts += count
 
@@ -234,7 +233,7 @@ def get_contribution_data(username):
             print("[INFO] Fetching via GitHub GraphQL API...")
             cal = fetch_via_graphql(username, token)
             years, has_restricted, viewer_login = years_graphql(username, token)
-            is_auth = has_restricted or (bool(pat) and viewer_login.lower() == username.lower() and has_restricted)
+            is_auth = has_restricted or (bool(pat) and viewer_login.lower() == username.lower())
             return cal, years, "graphql", ("authenticated" if is_auth else "public")
         except Exception as e:
             print(f"[WARN] GraphQL failed: {e}. Falling back to public scraping...")
@@ -310,9 +309,25 @@ def compute_stats(cal, years, source, mode):
     effective_today = max(scraped_today + unpushed_user_today, repo_user_today)
     unindexed = max(0, effective_today - scraped_today)
 
-    if today_cell and unindexed > 0:
-        today_cell["contributionCount"] = effective_today
-        today_cell["contributionLevel"] = _intensity_level(effective_today)
+    if unindexed > 0:
+        if today_cell:
+            today_cell["contributionCount"] = effective_today
+            today_cell["contributionLevel"] = _intensity_level(effective_today)
+        elif days and days[-1].get("date", "") < today_str:
+            # Handle UTC midnight rollover before GitHub adds today's cell to the calendar
+            weekday = (now.weekday() + 1) % 7  # 0 = Sunday .. 6 = Saturday
+            new_day = {
+                "date": today_str,
+                "contributionCount": effective_today,
+                "contributionLevel": _intensity_level(effective_today),
+                "weekday": weekday,
+            }
+            weeks = cal.setdefault("weeks", [])
+            if weekday == 0 or not weeks:
+                weeks.append({"contributionDays": [new_day]})
+            else:
+                weeks[-1].setdefault("contributionDays", []).append(new_day)
+            days.append(new_day)
 
     yearly = sorted(years, key=lambda y: y["year"])
     while len(yearly) > 1 and yearly[0]["total"] == 0:
@@ -327,48 +342,6 @@ def compute_stats(cal, years, source, mode):
             break
     if not found_now:
         yearly.append({"year": now.year, "total": effective_today})
-
-    # Apply verified 2026 private baseline offset only when GitHub did not return private counts
-    for y in yearly:
-        if y["year"] == 2026:
-            if mode == "public":
-                y["total"] = max(BASELINE_2026_MIN, y["total"] + PRIVATE_2026_OFFSET)
-            else:
-                y["total"] = max(BASELINE_2026_MIN, y["total"])
-            break
-
-    # Synchronize calendar 2026 cells cleanly without inflating today's live count
-    target_2026 = next((y["total"] for y in yearly if y["year"] == 2026), 0)
-    cal_2026_days = [d for d in days if d.get("date", "").startswith("2026-")]
-    cal_2026_sum = sum(d.get("contributionCount", 0) for d in cal_2026_days)
-    cal_delta = target_2026 - cal_2026_sum
-
-    if cal_delta > 0 and cal_2026_days:
-        # Prefer historical active days (<= 2026-11-16, or != today) so today's cell stays exact
-        historical_active = [
-            d for d in cal_2026_days
-            if d.get("contributionCount", 0) > 0 and d.get("date", "") <= "2026-11-16"
-        ]
-        if not historical_active:
-            historical_active = [
-                d for d in cal_2026_days
-                if d.get("contributionCount", 0) > 0 and d.get("date", "") != today_str
-            ]
-        if not historical_active:
-            historical_active = [d for d in cal_2026_days if d.get("contributionCount", 0) > 0]
-        if historical_active:
-            sum_active = sum(d["contributionCount"] for d in historical_active)
-            raw_shares = [(i, cal_delta * (d["contributionCount"] / sum_active)) for i, d in enumerate(historical_active)]
-            additions = [math.floor(share) for _, share in raw_shares]
-            remainder = cal_delta - sum(additions)
-            for idx, _ in sorted(raw_shares, key=lambda x: x[1] - math.floor(x[1]), reverse=True)[:remainder]:
-                additions[idx] += 1
-            for d, add in zip(historical_active, additions):
-                d["contributionCount"] += add
-
-    # Recompute intensity levels for all days in the calendar
-    for d in days:
-        d["contributionLevel"] = _intensity_level(d.get("contributionCount", 0))
 
     lifetime = sum(y["total"] for y in yearly)
     this_year = next((y["total"] for y in yearly if y["year"] == now.year), effective_today)
@@ -476,6 +449,7 @@ def generate_activity_svg(cal, stats, output_path):
                  + (f'<text x="{566+w-10:.1f}" y="{yy+12}" text-anchor="end" class="lbl" style="fill:#fff">{y["total"]:,}</text>' if w > 250 else
                   f'<text x="{566+w+8:.1f}" y="{yy+12}" class="lbl" style="fill:#0F172A">{y["total"]:,}</text>'))
     leg = "".join(f'<rect x="{520+30+i*15}" y="432" width="11" height="11" rx="3" fill="{c}"/>' for i, c in enumerate(COLORS))
+    scope_lbl = "Public + Private" if stats.get("mode") == "authenticated" else "Public activity"
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" style="font-family:'Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,Helvetica,Arial,sans-serif">
 <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#F1F4FF"/></linearGradient>
 <linearGradient id="accv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3B82F6"/><stop offset="1" stop-color="#8B5CF6"/></linearGradient>
@@ -491,7 +465,7 @@ def generate_activity_svg(cal, stats, output_path):
 <line x1="{cx}" y1="{cy}" x2="{cx}" y2="{cy-r_in-7*pitch}" stroke="#6366F1" stroke-opacity=".5" stroke-width="1.4"/></g>
 <circle cx="{cx}" cy="{cy}" r="52" fill="#fff" stroke="#E2E8F7"/><circle cx="{cx}" cy="{cy}" r="52" fill="none" stroke="url(#accv)" stroke-width="2" stroke-dasharray="60 270"><animateTransform attributeName="transform" type="rotate" from="0 {cx} {cy}" to="-360 {cx} {cy}" dur="8s" repeatCount="indefinite"/></circle>
 <text x="{cx}" y="{cy+6}" text-anchor="middle" style="font-size:30px;font-weight:800" fill="#0F172A">{stats["lifetime"]:,}</text><text x="{cx}" y="{cy+24}" text-anchor="middle" class="lbl">all-time</text>
-{tiles}<text x="520" y="244" class="mono">CONTRIBUTIONS BY YEAR</text>{bars}<text x="520" y="442" class="lbl">Less</text>{leg}<text x="{520+30+5*15+4}" y="442" class="lbl">More</text><text x="908" y="442" text-anchor="end" class="lbl">Ring = last 12 months</text><text x="908" y="460" text-anchor="end" class="lbl">Updated {datetime.now(timezone.utc).strftime("%d %b %Y, %H:%M")} UTC</text>
+{tiles}<text x="520" y="244" class="mono">CONTRIBUTIONS BY YEAR</text>{bars}<text x="520" y="442" class="lbl">Less</text>{leg}<text x="{520+30+5*15+4}" y="442" class="lbl">More</text><text x="908" y="442" text-anchor="end" class="lbl">Ring = last 12 months</text><text x="908" y="460" text-anchor="end" class="lbl">{scope_lbl} · Updated {datetime.now(timezone.utc).strftime("%d %b %Y, %H:%M")} UTC</text>
 </svg>"""
     ET.fromstring(svg)
     with open(output_path, "w", encoding="utf-8") as f:

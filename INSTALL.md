@@ -70,7 +70,7 @@ The heatmap in `assets/github-activity.svg` and the counter in `assets/stats.svg
 ### Data Retrieval Order:
 1. **Authenticated GraphQL API (`api.github.com/graphql`):** Uses GitHub's official `contributionsCollection` query to retrieve daily counts, weeks, and intensity tiers over the rolling 1-year period.
 2. **Public Contribution Scraping Fallback:** Scrapes `https://github.com/users/Ashutosh2275/contributions` to retrieve official daily cell counts directly from GitHub's server-rendered HTML.
-3. **Verified Baseline Synchronization:** Incorporates your verified baseline contributions (including private repositories) and increments monotonically as new commits are pushed.
+3. **Exact Live Parity (No Hardcoded Offsets):** Displays the exact contribution counts returned by GitHub (with zero hardcoded baselines or smeared offsets), plus real-time git detection for unpushed commits on the current UTC day.
 
 ### Structured Dataset Schema (`assets/contributions.json`):
 - `generated_at`: ISO 8601 UTC timestamp.

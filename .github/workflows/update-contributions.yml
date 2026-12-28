@@ -56,10 +56,11 @@ jobs:
           s = d['stats']
           assert d['days'], 'no contribution days'
           assert s['lifetime'] == sum(y['total'] for y in s['yearly']), 'lifetime != sum of years'
-          cal_2026 = sum(x['count'] for x in d['days'] if x['date'].startswith('2026-'))
-          y2026 = next((y['total'] for y in s['yearly'] if y['year'] == 2026), 0)
-          assert cal_2026 == y2026, f'2026 calendar {cal_2026} != yearly {y2026}'
-          print('OK lifetime', s['lifetime'], 'this_year', s['this_year'], 'today', s.get('today', 0), 'mode', s['mode'])
+          yr = str(s['year'])
+          ty = s['this_year']
+          cal_cur = sum(x['count'] for x in d['days'] if x['date'].startswith(yr + '-'))
+          assert cal_cur == ty, f'{yr} calendar {cal_cur} != this_year {ty}'
+          print('OK lifetime', s['lifetime'], 'this_year', ty, 'today', s.get('today', 0), 'mode', s['mode'])
           "
 
       - name: Push updates to repository
