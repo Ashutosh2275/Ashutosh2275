@@ -1,17 +1,17 @@
 {
  "username": "Ashutosh2275",
- "generated_at": "2027-01-01T08:56:01.108353+00:00",
+ "generated_at": "2027-01-01T11:05:16.564491+00:00",
  "period": {
   "start_date": "2025-12-28",
   "end_date": "2027-01-01",
-  "total_contributions": 507
+  "total_contributions": 710
  },
  "stats": {
-  "lifetime": 507,
-  "this_year": 3,
+  "lifetime": 710,
+  "this_year": 4,
   "year": 2027,
-  "last_12_months": 506,
-  "today": 3,
+  "last_12_months": 507,
+  "today": 4,
   "today_target": 21,
   "total_deploys": 161,
   "active_days": 83,
@@ -25,11 +25,11 @@
    },
    {
     "year": 2026,
-    "total": 503
+    "total": 705
    },
    {
     "year": 2027,
-    "total": 3
+    "total": 4
    }
   ],
   "weekly": [
@@ -85,10 +85,11 @@
    21,
    31,
    33,
-   29
+   30
   ],
-  "source": "graphql",
-  "mode": "public"
+  "source": "scrape",
+  "mode": "public",
+  "historical_floor_applied": true
  },
  "days": [
   {
@@ -2307,8 +2308,8 @@
   },
   {
    "date": "2027-01-01",
-   "count": 3,
-   "intensity": 1,
+   "count": 4,
+   "intensity": 2,
    "weekday": 5
   }
  ]
