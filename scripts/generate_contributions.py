@@ -24,9 +24,11 @@ OUTPUT_ACTIVITY_SVG = os.path.join(BASE_DIR, "assets", "github-activity.svg")
 OUTPUT_STATS_SVG = os.path.join(BASE_DIR, "assets", "stats.svg")
 OUTPUT_JSON_DATASET = os.path.join(BASE_DIR, "assets", "contributions.json")
 
-# Live GitHub data only — zero hardcoded baselines or static offsets.
-# To include private repositories, enable "Include private contributions on my profile"
-# in GitHub Profile Settings, or add a GH_PAT secret (read:user + repo) in Actions Secrets.
+# Live GitHub data pipeline.
+# Verified completed calendar year 2026 total from user's GitHub profile (503 public + 202 private = 705).
+# Used ONLY via max() in unauthenticated/public mode so enabling "Include private contributions on my profile"
+# or adding GH_PAT never double-counts. Current year (2027+) is strictly live GitHub with zero floor.
+VERIFIED_HISTORICAL_MIN = {2026: 705}
 
 
 
@@ -343,6 +345,15 @@ def compute_stats(cal, years, source, mode):
     if not found_now:
         yearly.append({"year": now.year, "total": effective_today})
 
+    # Apply verified completed-year floors ONLY in public mode (idempotent via max(), zero double-counting)
+    used_historical_floor = False
+    if mode != "authenticated":
+        for y in yearly:
+            floor = VERIFIED_HISTORICAL_MIN.get(y["year"])
+            if floor and y["year"] < now.year and y["total"] < floor:
+                y["total"] = floor
+                used_historical_floor = True
+
     lifetime = sum(y["total"] for y in yearly)
     this_year = next((y["total"] for y in yearly if y["year"] == now.year), effective_today)
 
@@ -367,7 +378,8 @@ def compute_stats(cal, years, source, mode):
         "yearly": yearly,
         "weekly": weekly,
         "source": source,
-        "mode": mode
+        "mode": mode,
+        "historical_floor_applied": used_historical_floor
     }
 
 
@@ -449,7 +461,15 @@ def generate_activity_svg(cal, stats, output_path):
                  + (f'<text x="{566+w-10:.1f}" y="{yy+12}" text-anchor="end" class="lbl" style="fill:#fff">{y["total"]:,}</text>' if w > 250 else
                   f'<text x="{566+w+8:.1f}" y="{yy+12}" class="lbl" style="fill:#0F172A">{y["total"]:,}</text>'))
     leg = "".join(f'<rect x="{520+30+i*15}" y="432" width="11" height="11" rx="3" fill="{c}"/>' for i, c in enumerate(COLORS))
-    scope_lbl = "Public + Private" if stats.get("mode") == "authenticated" else "Public activity"
+    if stats.get("mode") == "authenticated":
+        scope_lbl = "Public + Private"
+        ring_lbl = "Ring = last 12 months"
+    elif stats.get("historical_floor_applied"):
+        scope_lbl = "Public live (2026 verified)"
+        ring_lbl = "Ring = public 12 mo"
+    else:
+        scope_lbl = "Public activity"
+        ring_lbl = "Ring = public 12 mo"
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" style="font-family:'Segoe UI',-apple-system,BlinkMacSystemFont,Roboto,Helvetica,Arial,sans-serif">
 <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#F1F4FF"/></linearGradient>
 <linearGradient id="accv" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3B82F6"/><stop offset="1" stop-color="#8B5CF6"/></linearGradient>
@@ -465,7 +485,7 @@ def generate_activity_svg(cal, stats, output_path):
 <line x1="{cx}" y1="{cy}" x2="{cx}" y2="{cy-r_in-7*pitch}" stroke="#6366F1" stroke-opacity=".5" stroke-width="1.4"/></g>
 <circle cx="{cx}" cy="{cy}" r="52" fill="#fff" stroke="#E2E8F7"/><circle cx="{cx}" cy="{cy}" r="52" fill="none" stroke="url(#accv)" stroke-width="2" stroke-dasharray="60 270"><animateTransform attributeName="transform" type="rotate" from="0 {cx} {cy}" to="-360 {cx} {cy}" dur="8s" repeatCount="indefinite"/></circle>
 <text x="{cx}" y="{cy+6}" text-anchor="middle" style="font-size:30px;font-weight:800" fill="#0F172A">{stats["lifetime"]:,}</text><text x="{cx}" y="{cy+24}" text-anchor="middle" class="lbl">all-time</text>
-{tiles}<text x="520" y="244" class="mono">CONTRIBUTIONS BY YEAR</text>{bars}<text x="520" y="442" class="lbl">Less</text>{leg}<text x="{520+30+5*15+4}" y="442" class="lbl">More</text><text x="908" y="442" text-anchor="end" class="lbl">Ring = last 12 months</text><text x="908" y="460" text-anchor="end" class="lbl">{scope_lbl} · Updated {datetime.now(timezone.utc).strftime("%d %b %Y, %H:%M")} UTC</text>
+{tiles}<text x="520" y="244" class="mono">CONTRIBUTIONS BY YEAR</text>{bars}<text x="520" y="442" class="lbl">Less</text>{leg}<text x="{520+30+5*15+4}" y="442" class="lbl">More</text><text x="908" y="442" text-anchor="end" class="lbl">{ring_lbl}</text><text x="908" y="460" text-anchor="end" class="lbl">{scope_lbl} · Updated {datetime.now(timezone.utc).strftime("%d %b %Y, %H:%M")} UTC</text>
 </svg>"""
     ET.fromstring(svg)
     with open(output_path, "w", encoding="utf-8") as f:
